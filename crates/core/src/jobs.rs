@@ -26,8 +26,8 @@ pub struct Job {
 #[async_trait]
 pub trait JobRepo: Send + Sync {
     async fn create(&self, nj: NewJob) -> Result<Job, AppError>;
-    async fn list(&self, cid: &ChannelId) -> Result<Vec<Job>, AppError>;
-    async fn delete(&self, jid: i64, cid: &ChannelId) -> Result<bool, AppError>;
+    async fn list(&self, cid: ChannelId) -> Result<Vec<Job>, AppError>;
+    async fn delete(&self, jid: i64, cid: ChannelId) -> Result<bool, AppError>;
 }
 
 // fn _dyn_check(_repo: Arc<dyn JobRepo>) {}

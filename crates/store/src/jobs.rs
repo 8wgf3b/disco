@@ -1,8 +1,7 @@
-use std::todo;
-
 use async_trait::async_trait;
 use disco_core::{AppError, ChannelId, Job, JobRepo, NewJob, UserId};
-use sqlx::{SqlitePool, prelude::FromRow};
+use sqlx::{SqlitePool, prelude::FromRow, query, query_as};
+use tracing::debug;
 
 pub struct SqliteJobrepo {
     pool: SqlitePool,
@@ -58,12 +57,40 @@ impl From<JobRow> for Job {
 #[async_trait]
 impl JobRepo for SqliteJobrepo {
     async fn create(&self, nj: NewJob) -> Result<Job, AppError> {
-        todo!()
+        let row: JobRow = query_as("INSERT INTO jobs (action, args, schedule, channel_id, created_by) VALUES (?, ?, ?, ?, ?) RETURNING *")
+            .bind(&nj.action)
+            .bind(&nj.args)
+            .bind(&nj.schedule)
+            .bind(i64::from(nj.channel_id))
+            .bind(i64::from(nj.created_by))
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| AppError::Storage(Box::new(e)))?;
+        debug!(job_id = row.id, channel_id = row.channel_id, action = %row.action, "job created");
+        Ok(row.into())
     }
-    async fn list(&self, cid: &ChannelId) -> Result<Vec<Job>, AppError> {
-        todo!()
+    async fn list(&self, cid: ChannelId) -> Result<Vec<Job>, AppError> {
+        let rows: Vec<JobRow> = query_as("SELECT * FROM jobs WHERE channel_id = ? ORDER BY id")
+            .bind(i64::from(cid))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| AppError::Storage(Box::new(e)))?;
+        debug!(channel_id = i64::from(cid), "{} jobs found", rows.len());
+        Ok(rows.into_iter().map(|r| r.into()).collect())
     }
-    async fn delete(&self, jid: i64, cid: &ChannelId) -> Result<bool, AppError> {
-        todo!()
+    async fn delete(&self, jid: i64, cid: ChannelId) -> Result<bool, AppError> {
+        let res = query("DELETE from jobs where id = ? AND channel_id = ?")
+            .bind(jid)
+            .bind(i64::from(cid))
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AppError::Storage(Box::new(e)))?;
+        debug!(
+            job_id = jid,
+            channel_id = i64::from(cid),
+            deleted = res.rows_affected(),
+            "job delete"
+        );
+        Ok(res.rows_affected() > 0)
     }
 }
