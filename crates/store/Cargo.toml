@@ -7,3 +7,4 @@ edition = "2024"
 sqlx = {workspace = true, features = ["runtime-tokio", "sqlite", "migrate", "macros"]}
 tracing.workspace = true
 disco-core = { path = "../core" }
+async-trait.workspace = true
