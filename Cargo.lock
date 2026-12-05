@@ -493,6 +493,7 @@ dependencies = [
  "async-trait",
  "disco-core",
  "sqlx",
+ "tokio",
  "tracing",
 ]
 

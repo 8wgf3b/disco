@@ -94,3 +94,70 @@ impl JobRepo for SqliteJobrepo {
         Ok(res.rows_affected() > 0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::assert_eq;
+
+    use sqlx::{migrate, sqlite::SqlitePoolOptions};
+
+    use super::*;
+
+    async fn repo() -> SqliteJobrepo {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let m = migrate!();
+        //println!("migrations found: {}", m.migrations.len());
+        m.run(&pool).await.unwrap();
+        SqliteJobrepo::new(pool)
+    }
+
+    fn njg() -> NewJob {
+        let x = "dummy string".to_string();
+        NewJob {
+            action: x.clone(),
+            args: x.clone(),
+            schedule: x.clone(),
+            channel_id: 100.into(),
+            created_by: 999.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn create_then_list() {
+        let repo = repo().await;
+        let job = repo.create(njg()).await.unwrap();
+        let jobs = repo.list(ChannelId::new(100)).await.unwrap();
+        assert_eq!(1, jobs.len());
+        assert_eq!(jobs[0].enabled, job.enabled);
+        assert_eq!(jobs[0].next_run_at, job.next_run_at);
+    }
+
+    #[tokio::test]
+    async fn create_delete_list() {
+        let repo = repo().await;
+        let job = repo.create(njg()).await.unwrap();
+        let res = repo.delete(job.id, job.channel_id).await;
+        assert!(res.unwrap());
+        let jobs = repo.list(ChannelId::new(100)).await.unwrap();
+        assert_eq!(0, jobs.len());
+    }
+
+    #[tokio::test]
+    async fn empty_list() {
+        let repo = repo().await;
+        let jobs = repo.list(ChannelId::new(100)).await.unwrap();
+        assert_eq!(0, jobs.len());
+    }
+
+    #[tokio::test]
+    async fn wrong_delete() {
+        let repo = repo().await;
+        let job = repo.create(njg()).await.unwrap();
+        let res = repo.delete(job.id, 101.into()).await;
+        assert!(!res.unwrap());
+    }
+}
