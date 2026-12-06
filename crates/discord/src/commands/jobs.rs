@@ -3,10 +3,12 @@ use crate::{
     ctx::CommandCtx,
 };
 use serenity::all::{
-    self, CommandData, CreateCommand, CreateCommandOption, CreateInteractionResponse,
+    self, CommandData, CreateCommand, CreateCommandOption, CreateEmbed, CreateInteractionResponse,
     CreateInteractionResponseMessage,
 };
 
+use disco_core::NewJob;
+use tracing::{debug, info};
 pub struct Jobs {
     subcommand: JobsSubcommand,
 }
@@ -28,22 +30,82 @@ impl Command for Jobs {
     const NAME: &'static str = "jobs";
     const DESCRIPTION: &'static str = "Manage scheduled jobs";
 
-    async fn execute(&self, _c: &CommandCtx) -> Result<all::CreateInteractionResponse, AppError> {
+    async fn execute(&self, ctx: &CommandCtx) -> Result<all::CreateInteractionResponse, AppError> {
+        let subcommand_name = match &self.subcommand {
+            JobsSubcommand::Create { .. } => "create",
+            JobsSubcommand::List => "list",
+            JobsSubcommand::Delete { .. } => "delete",
+        };
+
+        info!(subcommand = subcommand_name, channel_id = %ctx.channel_id, user_id = %ctx.user_id, "jobs command received");
         let msg = match &self.subcommand {
             JobsSubcommand::Create {
                 action,
                 args,
                 schedule,
-            } => format!(
-                "🔨 create: action={} args={} schedule={}",
-                action, args, schedule
-            ),
-            JobsSubcommand::List => "📋 list".to_string(),
-            JobsSubcommand::Delete { job_id } => format!("🗑️ delete job_id={}", job_id),
+            } => {
+                let nj = NewJob {
+                    action: action.clone(),
+                    args: args.clone(),
+                    schedule: schedule.clone(),
+                    channel_id: ctx.channel_id,
+                    created_by: ctx.user_id,
+                };
+                let j = ctx.job_repo.create(nj).await?;
+                debug!(job_id = j.id, "job created successfully");
+                CreateEmbed::new()
+                    .title("✅ Job Created")
+                    .field("ID", j.id.to_string(), true)
+                    .field("Action", &j.action, true)
+                    .field("Schedule", &j.schedule, true)
+                    .field("Args", &j.args, false)
+                    .color(0x00FF00)
+            }
+            JobsSubcommand::List => {
+                let jobs = ctx.job_repo.list(ctx.channel_id).await?;
+                let mut embed = CreateEmbed::new().title("📋 Jobs");
+                debug!(count = jobs.len(), "listed jobs");
+                if jobs.is_empty() {
+                    embed = embed.description("No jobs found");
+                } else {
+                    let mut desc = String::new();
+                    for j in jobs {
+                        desc.push_str(&format!(
+                            "`#{}` **{}** — `{}` — {}\n",
+                            j.id,
+                            j.action,
+                            j.schedule,
+                            if j.enabled {
+                                "✅ enabled"
+                            } else {
+                                "❌ disabled"
+                            }
+                        ));
+                    }
+                    embed = embed.description(desc);
+                }
+                embed.color(0x0099FF)
+            }
+            JobsSubcommand::Delete { job_id } => {
+                if ctx.job_repo.delete(*job_id, ctx.channel_id).await? {
+                    debug!(job_id = job_id, "job deleted");
+                    CreateEmbed::new()
+                        .title("🗑️ Job Deleted")
+                        .description(format!("Job #{} removed", job_id))
+                        .color(0xFF0000)
+                } else {
+                    debug!(job_id = job_id, "job not found for deletion");
+                    CreateEmbed::new()
+                        .title("❌ Not Found")
+                        .description(format!("Job #{} does not exist in this channel", job_id))
+                        .color(0xFF8800)
+                }
+            }
         };
+        info!(subcommand = subcommand_name, "jobs command completed");
         Ok(CreateInteractionResponse::Message(
             CreateInteractionResponseMessage::new()
-                .content(msg)
+                .embed(msg)
                 .ephemeral(true),
         ))
     }

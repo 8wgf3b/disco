@@ -5,7 +5,7 @@ resolver = "2"
 
 [package]
 name = "disco"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 
 [workspace.dependencies]
@@ -38,5 +38,3 @@ disco-store = {path = "crates/store"}
 [profile.release]
 strip = true
 
-[build]
-rustflags = ["--cfg", "tokio_unstable"]
