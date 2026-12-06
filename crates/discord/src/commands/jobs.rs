@@ -1,4 +1,7 @@
-use crate::commands::{AppError, Command};
+use crate::{
+    commands::{AppError, Command},
+    ctx::CommandCtx,
+};
 use serenity::all::{
     self, CommandData, CreateCommand, CreateCommandOption, CreateInteractionResponse,
     CreateInteractionResponseMessage,
@@ -10,20 +13,33 @@ pub struct Jobs {
 
 #[derive(Debug)]
 enum JobsSubcommand {
-    Create,
+    Create {
+        action: String,
+        args: String,
+        schedule: String,
+    },
     List,
-    Delete,
+    Delete {
+        job_id: i64,
+    },
 }
 
 impl Command for Jobs {
     const NAME: &'static str = "jobs";
     const DESCRIPTION: &'static str = "Manage scheduled jobs";
 
-    async fn execute(&self) -> Result<all::CreateInteractionResponse, AppError> {
+    async fn execute(&self, _c: &CommandCtx) -> Result<all::CreateInteractionResponse, AppError> {
         let msg = match &self.subcommand {
-            JobsSubcommand::Create => "🔨 `/jobs create` - creates a new job (not wired yet)",
-            JobsSubcommand::List => "📋 `/jobs list` - lists jobs in this channel (not wired yet)",
-            JobsSubcommand::Delete => "🗑️ `/jobs delete` - deletes a job by ID (not wired yet)",
+            JobsSubcommand::Create {
+                action,
+                args,
+                schedule,
+            } => format!(
+                "🔨 create: action={} args={} schedule={}",
+                action, args, schedule
+            ),
+            JobsSubcommand::List => "📋 list".to_string(),
+            JobsSubcommand::Delete { job_id } => format!("🗑️ delete job_id={}", job_id),
         };
         Ok(CreateInteractionResponse::Message(
             CreateInteractionResponseMessage::new()
@@ -99,9 +115,38 @@ impl TryFrom<&CommandData> for Jobs {
             .ok_or_else(|| AppError::UnknownCommand("jobs subcommand required".to_string()))?;
 
         let sub = match subcommand.name.as_str() {
-            "create" => JobsSubcommand::Create,
+            "create" => {
+                let mut action = String::new();
+                let mut args = String::new();
+                let mut schedule = String::new();
+                if let serenity::all::CommandDataOptionValue::SubCommand(opts) = &subcommand.value {
+                    for opt in opts {
+                        match opt.name.as_str() {
+                            "action" => action = opt.value.as_str().unwrap_or("").to_string(),
+                            "args" => args = opt.value.as_str().unwrap_or("").to_string(),
+                            "schedule" => schedule = opt.value.as_str().unwrap_or("").to_string(),
+                            _ => {}
+                        }
+                    }
+                }
+                JobsSubcommand::Create {
+                    action,
+                    args,
+                    schedule,
+                }
+            }
             "list" => JobsSubcommand::List,
-            "delete" => JobsSubcommand::Delete,
+            "delete" => {
+                let mut job_id = 0i64;
+                if let serenity::all::CommandDataOptionValue::SubCommand(opts) = &subcommand.value {
+                    for opt in opts {
+                        if opt.name == "job_id" {
+                            job_id = opt.value.as_i64().unwrap_or(0);
+                        }
+                    }
+                }
+                JobsSubcommand::Delete { job_id }
+            }
             x => {
                 return Err(AppError::UnknownCommand(format!(
                     "unknown jobs subcommand: {x}"

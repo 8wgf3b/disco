@@ -6,7 +6,10 @@ use std::vec;
 
 use serenity::all::{CommandData, CreateCommand, CreateInteractionResponse};
 
-use crate::commands::{help::Help, jobs::Jobs, ping::Ping};
+use crate::{
+    commands::{help::Help, jobs::Jobs, ping::Ping},
+    ctx::CommandCtx,
+};
 use disco_core::AppError;
 
 use tracing::info;
@@ -17,13 +20,16 @@ pub const ALL: &[(&str, &str)] = &[
     (Jobs::NAME, Jobs::DESCRIPTION),
 ];
 
-pub async fn dispatch(d: &CommandData) -> Result<CreateInteractionResponse, AppError> {
+pub async fn dispatch(
+    d: &CommandData,
+    c: CommandCtx,
+) -> Result<CreateInteractionResponse, AppError> {
     info!("got command: {:?}", d.name);
 
     match d.name.as_str() {
-        Ping::NAME => Ping::try_from(d)?.execute().await,
-        Help::NAME => Help::try_from(d)?.execute().await,
-        Jobs::NAME => Jobs::try_from(d)?.execute().await,
+        Ping::NAME => Ping::try_from(d)?.execute(&c).await,
+        Help::NAME => Help::try_from(d)?.execute(&c).await,
+        Jobs::NAME => Jobs::try_from(d)?.execute(&c).await,
         x => Err(AppError::UnknownCommand(x.to_string())),
     }
 }
@@ -37,6 +43,7 @@ pub trait Command {
     const DESCRIPTION: &'static str;
     fn execute(
         &self,
+        c: &CommandCtx,
     ) -> impl std::future::Future<Output = Result<CreateInteractionResponse, AppError>> + Send;
     fn register() -> CreateCommand {
         CreateCommand::new(Self::NAME).description(Self::DESCRIPTION)

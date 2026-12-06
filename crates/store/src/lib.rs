@@ -8,6 +8,8 @@ use tracing::{debug, error, info};
 
 pub mod jobs;
 
+pub use jobs::SqliteJobrepo;
+
 pub async fn get_pools(cntstr: &str) -> Result<SqlitePool, sqlx::Error> {
     info!("Creating db conn pools from {cntstr:?}");
     let path_str = cntstr

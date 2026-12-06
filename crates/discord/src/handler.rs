@@ -5,20 +5,24 @@ use serenity::async_trait;
 use serenity::client::Context as Ctx;
 use serenity::model::channel::Message;
 use serenity::prelude::*;
+use std::sync::Arc;
 
+use disco_core::JobRepo;
 use tracing::{debug, error, info, warn};
 
 use crate::commands::{dispatch, register_all};
+use crate::ctx::CommandCtx;
 
-#[derive(Debug)]
 pub struct Handler {
     guild_id: GuildId,
+    job_repo: Arc<dyn JobRepo>,
 }
 
 impl Handler {
-    pub fn new(gid: u64) -> Self {
+    pub fn new(gid: u64, job_repo: Arc<dyn JobRepo>) -> Self {
         Self {
             guild_id: gid.into(),
+            job_repo,
         }
     }
 }
@@ -39,7 +43,18 @@ impl EventHandler for Handler {
 
     async fn interaction_create(&self, ctx: Ctx, interaction: Interaction) {
         if let Interaction::Command(cmd) = interaction {
-            let response = match dispatch(&cmd.data).await {
+            let channel_id = cmd.channel_id;
+            let user_id = cmd.user.id;
+            let response = match dispatch(
+                &cmd.data,
+                CommandCtx {
+                    channel_id,
+                    user_id,
+                    job_repo: Arc::clone(&self.job_repo),
+                },
+            )
+            .await
+            {
                 Ok(resp) => resp,
                 Err(e) => {
                     warn!("command failed: {e:#}");

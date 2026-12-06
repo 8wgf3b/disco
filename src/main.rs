@@ -16,7 +16,9 @@ use tracing_appender::{non_blocking::WorkerGuard, rolling::daily};
 
 use crate::config::Config;
 use disco_discord::Handler;
+use disco_store::SqliteJobrepo;
 use disco_store::get_pools;
+use std::sync::Arc;
 use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 use tracing_subscriber::{Layer, Registry};
 
@@ -63,15 +65,16 @@ async fn main() -> Result<()> {
     let config = Config::from_env()?;
     let _log_guard = init_logging(&config.log_dir)?;
     info!("Config loaded");
-    let _connpool = get_pools(&config.database_url)
+    let pool = get_pools(&config.database_url)
         .await
-        .inspect_err(|e| error!("Couldn't create sqlite connection pools: {e}"))?;
+        .context("Couldn't create sqlite connection pools")?;
+    let job_repo = Arc::new(SqliteJobrepo::new(pool));
     let intents = GatewayIntents::GUILD_MESSAGES
         | GatewayIntents::DIRECT_MESSAGES
         | GatewayIntents::MESSAGE_CONTENT;
     //println!("{}", config.discord_token);
     let mut client = Client::builder(&config.discord_token, intents)
-        .event_handler(Handler::new(config.guild_id))
+        .event_handler(Handler::new(config.guild_id, job_repo))
         .await
         .context("Err creating client")
         .inspect_err(|e| error!("{e:#}"))?;
