@@ -29,5 +29,3 @@ pub trait JobRepo: Send + Sync {
     async fn list(&self, cid: ChannelId) -> Result<Vec<Job>, AppError>;
     async fn delete(&self, jid: i64, cid: ChannelId) -> Result<bool, AppError>;
 }
-
-// fn _dyn_check(_repo: Arc<dyn JobRepo>) {}
