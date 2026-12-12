@@ -13,6 +13,7 @@ pub struct Invocation {
 }
 
 impl Invocation {
+    #[allow(dead_code)] // used by ActionHandle::call in M4
     pub(crate) fn new(
         action: &'static str,
         args: serde_json::Value,
@@ -50,19 +51,19 @@ impl Invocation {
 }
 
 #[must_use]
-pub struct Responder {
+pub(crate) struct Responder {
     sender: Option<oneshot::Sender<Result<CreateMessage, AppError>>>,
 }
 
 impl Responder {
-    pub fn new(sender: oneshot::Sender<Result<CreateMessage, AppError>>) -> Self {
+    pub(crate) fn new(sender: oneshot::Sender<Result<CreateMessage, AppError>>) -> Self {
         Self {
             sender: Some(sender),
         }
     }
 
     /// Deliver the response to the caller (consumes self so it can't be answered twice)
-    pub fn respond(mut self, result: Result<CreateMessage, AppError>) {
+    pub(crate) fn respond(mut self, result: Result<CreateMessage, AppError>) {
         if let Some(sender) = self.sender.take() {
             let _ = sender.send(result);
         }
@@ -84,14 +85,6 @@ pub struct Request<A: Action> {
 }
 
 impl<A: Action> Request<A> {
-    pub(crate) fn new(args: A::Args, origin: Origin, responder: Responder) -> Self {
-        Self {
-            args,
-            origin,
-            responder,
-        }
-    }
-
     pub fn respond(self, result: Result<A::Output, AppError>) {
         let msg_result = result.map(|output| output.to_discord());
         self.responder.respond(msg_result);
