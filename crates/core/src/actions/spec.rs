@@ -1,5 +1,8 @@
 use schemars::JsonSchema;
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use tracing::debug;
+
 use serenity::all::{CreateMessage, UserId};
 
 /// Who triggered the invocation. More variants (Schedule, Http, Agent) will be added in later phases.
@@ -82,12 +85,15 @@ impl ActionSpec {
         let schema = schemars::schema_for!(A::Args);
         let input = serde_json::to_value(schema).expect("Action args schema must serialize");
 
-        // The validate function deserializes into A::Args and discards the result,
-        // returning any deserialization error as InvalidArgs.
+        debug!(action = A::NAME, "registered action spec");
+
+        // The validate function deserializes into A::Args by reference and discards the result,
+        // returning any deserialization error as InvalidArgs without cloning the JSON tree.
         let validate = |value: &serde_json::Value| -> Result<(), crate::AppError> {
-            serde_json::from_value::<A::Args>(value.clone())
-                .map(|_| ())
-                .map_err(|e| crate::AppError::InvalidArgs(e.to_string()))
+            A::Args::deserialize(value).map(|_| ()).map_err(|e| {
+                debug!(action = A::NAME, error = %e, "action validation failed");
+                crate::AppError::InvalidArgs(e.to_string())
+            })
         };
 
         Self {
@@ -97,6 +103,103 @@ impl ActionSpec {
             permission: A::PERMISSION,
             input,
             validate,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+    use serde_json::json;
+
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct TestArgs {
+        count: u32,
+        query: String,
+    }
+
+    struct TestAction;
+
+    impl Action for TestAction {
+        const NAME: &'static str = "test.action";
+        const COMMAND: &'static str = "test";
+        const HELP: &'static str = "Help for test action";
+        const PERMISSION: Permission = Permission::Anyone;
+
+        type Args = TestArgs;
+        type Output = String;
+    }
+
+    #[test]
+    fn spec_of_builds_correct_metadata() {
+        let spec = ActionSpec::of::<TestAction>();
+        assert_eq!(spec.name, "test.action");
+        assert_eq!(spec.command, "test");
+        assert_eq!(spec.help, "Help for test action");
+        assert_eq!(spec.permission, Permission::Anyone);
+
+        // Verify JSON schema derived from TestArgs
+        let properties = &spec.input["properties"];
+        assert!(properties.get("count").is_some());
+        assert!(properties.get("query").is_some());
+
+        let required = spec.input["required"]
+            .as_array()
+            .expect("required should be an array");
+        assert!(required.iter().any(|v| v == "count"));
+        assert!(required.iter().any(|v| v == "query"));
+    }
+
+    #[test]
+    fn spec_validate_accepts_valid_args() {
+        let spec = ActionSpec::of::<TestAction>();
+        let valid_json = json!({
+            "count": 10,
+            "query": "rust"
+        });
+
+        let result = (spec.validate)(&valid_json);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn spec_validate_rejects_missing_field() {
+        let spec = ActionSpec::of::<TestAction>();
+        let missing_query = json!({
+            "count": 10
+        });
+
+        let err = (spec.validate)(&missing_query).unwrap_err();
+        match err {
+            crate::AppError::InvalidArgs(msg) => {
+                assert!(
+                    msg.contains("query"),
+                    "Error should mention missing field: {msg}"
+                );
+            }
+            other => panic!("Expected InvalidArgs, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn spec_validate_rejects_wrong_type() {
+        let spec = ActionSpec::of::<TestAction>();
+        let wrong_type = json!({
+            "count": "not_a_number",
+            "query": "rust"
+        });
+
+        let err = (spec.validate)(&wrong_type).unwrap_err();
+        match err {
+            crate::AppError::InvalidArgs(msg) => {
+                assert!(
+                    msg.contains("count") || msg.contains("invalid type"),
+                    "Error should mention type issue: {msg}"
+                );
+            }
+            other => panic!("Expected InvalidArgs, got: {other:?}"),
         }
     }
 }
