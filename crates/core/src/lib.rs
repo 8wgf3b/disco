@@ -10,4 +10,4 @@ pub use jobs::{Job, JobRepo, NewJob};
 pub mod actions;
 pub use actions::{Action, ActionSpec, DiscordPresentation, Origin, Permission};
 
-pub use serenity::all::{ChannelId, UserId};
+pub use serenity::all::{ChannelId, CreateMessage, UserId};
