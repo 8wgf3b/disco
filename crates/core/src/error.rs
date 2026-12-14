@@ -5,7 +5,7 @@ pub enum AppError {
     #[error("Unknown command: {0}")]
     UnknownCommand(String),
     #[error("Discord error: {0}")]
-    Discord(#[from] serenity::Error),
+    Discord(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("Outbox Closed")]
     OutboxClosed,
     #[error("Storage error: {0}")]
@@ -22,4 +22,16 @@ pub enum AppError {
     ActionInboxClosed,
     #[error("Action error: {0}")]
     Action(#[source] Box<dyn std::error::Error + Send + Sync>),
+
+    // Registration errors (startup only)
+    #[error("Duplicate action name: {0}")]
+    DuplicateAction(String),
+    #[error("Duplicate command alias: {0}")]
+    DuplicateCommand(String),
+}
+
+impl From<serenity::Error> for AppError {
+    fn from(e: serenity::Error) -> Self {
+        Self::Discord(Box::new(e))
+    }
 }

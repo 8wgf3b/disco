@@ -13,7 +13,6 @@ pub struct Invocation {
 }
 
 impl Invocation {
-    #[allow(dead_code)] // used by ActionHandle::call in M4
     pub(crate) fn new(
         action: &'static str,
         args: serde_json::Value,
