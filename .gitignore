@@ -38,3 +38,4 @@ scripts/
 .cargo/
 cargo-update-discobot
 data/
+config/
