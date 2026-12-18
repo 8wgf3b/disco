@@ -1,0 +1,108 @@
+use crate::config::GatewayConfig;
+use disco_core::outbox::OutboxHandle;
+use std::collections::BTreeMap;
+use std::fmt;
+use thiserror::Error;
+
+pub struct Gateway {
+    // validated registry will go here
+    client_by_key: BTreeMap<String, ClientIdentity>, // key hash -> client
+    // alias -> channel id (already validated)
+    channels: BTreeMap<String, String>,
+    outbox: OutboxHandle,
+}
+
+impl fmt::Debug for Gateway {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Gateway")
+            .field("client_by_key", &self.client_by_key)
+            .field("channels", &self.channels)
+            .field("outbox", &"<OutboxHandle>")
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ClientIdentity {
+    pub name: String,
+    pub scopes: Vec<String>,
+    pub allowed_channels: Vec<String>,
+    pub rate_limit_per_min: u32,
+}
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("duplicate client name: {0}")]
+    DuplicateClientName(String),
+    #[error("client '{client}' references unknown channel alias: {alias}")]
+    UnknownChannelAlias { client: String, alias: String },
+    #[error("client '{client}' has invalid key hash: {hash} (must be 64 hex chars)")]
+    InvalidKeyHash { client: String, hash: String },
+    #[error("client '{0}' has empty scopes")]
+    EmptyScopes(String),
+}
+
+impl Gateway {
+    pub fn new(cfg: GatewayConfig, outbox: OutboxHandle) -> Result<Self, ConfigError> {
+        // 1. Check duplicate client names
+        let mut seen_names = std::collections::BTreeSet::new();
+        for client in &cfg.clients {
+            if !seen_names.insert(&client.name) {
+                return Err(ConfigError::DuplicateClientName(client.name.clone()));
+            }
+        }
+
+        // 2. Build set of valid channel aliases for cross-reference
+        let valid_aliases: std::collections::BTreeSet<_> = cfg.channels.keys().cloned().collect();
+
+        // 3. Validate each client
+        let mut client_by_key = BTreeMap::new();
+        for client in &cfg.clients {
+            // 3a. Empty scopes
+            if client.scopes.is_empty() {
+                return Err(ConfigError::EmptyScopes(client.name.clone()));
+            }
+
+            // 3b. Unknown channel aliases in client's allowlist
+            for alias in &client.channels {
+                if !valid_aliases.contains(alias) {
+                    return Err(ConfigError::UnknownChannelAlias {
+                        client: client.name.clone(),
+                        alias: alias.clone(),
+                    });
+                }
+            }
+
+            // 3c. Invalid key hashes (must be 64 hex chars = 32 bytes)
+            for hash in &client.keys_sha256 {
+                if !is_valid_sha256_hash(hash) {
+                    return Err(ConfigError::InvalidKeyHash {
+                        client: client.name.clone(),
+                        hash: hash.clone(),
+                    });
+                }
+                // Register each key hash -> client identity
+                client_by_key.insert(
+                    hash.clone(),
+                    ClientIdentity {
+                        name: client.name.clone(),
+                        scopes: client.scopes.clone(),
+                        allowed_channels: client.channels.clone(),
+                        rate_limit_per_min: client.rate_limit_per_min,
+                    },
+                );
+            }
+        }
+
+        Ok(Gateway {
+            client_by_key,
+            channels: cfg.channels,
+            outbox,
+        })
+    }
+}
+
+/// Check if a string is a valid SHA-256 hex digest (64 hex chars).
+fn is_valid_sha256_hash(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
+}

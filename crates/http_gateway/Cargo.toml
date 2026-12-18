@@ -7,3 +7,4 @@ edition = "2024"
 disco-core = { path = "../core" }
 serde = { workspace = true, features = ["derive"] }
 toml.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,18 @@
+[server]
+bind = "127.0.0.1:8080"
+wait_timeout_secs = 10
+body_limit_bytes = 65536
+
+[channels]
+# alias -> Discord channel id (strings, like the wire format)
+gossip = "111111111111111111"
+# news    = "123456789012345678"
+# bot-log = "234567890123456789"
+
+[[clients]]
+name = "example-service"
+keys_sha256 = ["<hex digest>"]      # several allowed, for rotation
+scopes = ["messages:send"]
+channels = ["gossip"]
+rate_limit_per_min = 30
+enabled = true

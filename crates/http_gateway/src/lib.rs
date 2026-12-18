@@ -5,4 +5,8 @@
 
 /// Placeholder so the empty crate compiles. Removed in M1 when the real
 /// config types land.
-pub struct Placeholder;
+pub mod config;
+pub use config::GatewayConfig;
+
+pub mod state;
+pub use state::{ConfigError, Gateway};
