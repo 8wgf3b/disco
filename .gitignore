@@ -39,3 +39,4 @@ scripts/
 cargo-update-discobot
 data/
 config/gateway.toml
+docs/

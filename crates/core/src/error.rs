@@ -28,6 +28,10 @@ pub enum AppError {
     DuplicateAction(String),
     #[error("Duplicate command alias: {0}")]
     DuplicateCommand(String),
+
+    // Validation errors (from edge validation)
+    #[error("Validation failed: {0}")]
+    Validation(String),
 }
 
 impl From<serenity::Error> for AppError {
