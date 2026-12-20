@@ -518,14 +518,14 @@ impl OutgoingMessage {
 
         if let Some(mr) = self.message_reference {
             // Discord requires BOTH message_id AND channel_id for a reply
-            if let Some(channel_id_str) = mr.channel_id.as_deref() {
-                if let Ok(cid) = channel_id_str.parse::<u64>() {
-                    let reference = serenity::model::channel::MessageReference::new(
-                        serenity::model::channel::MessageReferenceKind::Default,
-                        serenity::model::id::ChannelId::new(cid),
-                    );
-                    msg = msg.reference_message(reference);
-                }
+            if let Some(channel_id_str) = mr.channel_id.as_deref()
+                && let Ok(cid) = channel_id_str.parse::<u64>()
+            {
+                let reference = serenity::model::channel::MessageReference::new(
+                    serenity::model::channel::MessageReferenceKind::Default,
+                    serenity::model::id::ChannelId::new(cid),
+                );
+                msg = msg.reference_message(reference);
             }
         }
 
@@ -547,17 +547,17 @@ impl OutgoingMessage {
 }
 
 impl OutgoingEmbed {
-    fn to_create_embed(self) -> serenity::builder::CreateEmbed {
+    fn to_create_embed(&self) -> serenity::builder::CreateEmbed {
         let mut embed = serenity::builder::CreateEmbed::default();
 
-        if let Some(title) = self.title {
-            embed = embed.title(title);
+        if let Some(title) = &self.title {
+            embed = embed.title(title.clone());
         }
-        if let Some(description) = self.description {
-            embed = embed.description(description);
+        if let Some(description) = &self.description {
+            embed = embed.description(description.clone());
         }
-        if let Some(url) = self.url {
-            embed = embed.url(url);
+        if let Some(url) = &self.url {
+            embed = embed.url(url.clone());
         }
         if let Some(color) = self.color {
             // color is u32 in 0xRRGGBB format
@@ -567,25 +567,25 @@ impl OutgoingEmbed {
             embed = embed.color(serenity::model::Colour::from_rgb(r, g, b));
         }
         if !self.fields.is_empty() {
-            for f in self.fields {
-                embed = embed.field(f.name, f.value, f.inline);
+            for f in &self.fields {
+                embed = embed.field(f.name.clone(), f.value.clone(), f.inline);
             }
         }
-        if let Some(footer) = self.footer {
+        if let Some(footer) = &self.footer {
             embed = embed.footer(footer.to_create_embed_footer());
         }
-        if let Some(image) = self.image {
-            embed = embed.image(image.url);
+        if let Some(image) = &self.image {
+            embed = embed.image(image.url.clone());
         }
-        if let Some(thumbnail) = self.thumbnail {
-            embed = embed.thumbnail(thumbnail.url);
+        if let Some(thumbnail) = &self.thumbnail {
+            embed = embed.thumbnail(thumbnail.url.clone());
         }
-        if let Some(author) = self.author {
+        if let Some(author) = &self.author {
             embed = embed.author(author.to_create_embed_author());
         }
-        if let Some(timestamp) = self.timestamp {
+        if let Some(timestamp) = &self.timestamp {
             // Parse ISO8601 — serenity accepts DateTime<Utc>
-            if let Ok(dt) = DateTime::parse_from_rfc3339(&timestamp) {
+            if let Ok(dt) = DateTime::parse_from_rfc3339(timestamp) {
                 embed = embed.timestamp(dt.with_timezone(&Utc));
             }
         }
@@ -595,23 +595,23 @@ impl OutgoingEmbed {
 }
 
 impl OutgoingEmbedFooter {
-    fn to_create_embed_footer(self) -> serenity::builder::CreateEmbedFooter {
-        let mut footer = serenity::builder::CreateEmbedFooter::new(self.text);
-        if let Some(icon_url) = self.icon_url {
-            footer = footer.icon_url(icon_url);
+    fn to_create_embed_footer(&self) -> serenity::builder::CreateEmbedFooter {
+        let mut footer = serenity::builder::CreateEmbedFooter::new(&self.text);
+        if let Some(icon_url) = &self.icon_url {
+            footer = footer.icon_url(icon_url.clone());
         }
         footer
     }
 }
 
 impl OutgoingEmbedAuthor {
-    fn to_create_embed_author(self) -> serenity::builder::CreateEmbedAuthor {
-        let mut author = serenity::builder::CreateEmbedAuthor::new(self.name);
-        if let Some(url) = self.url {
-            author = author.url(url);
+    fn to_create_embed_author(&self) -> serenity::builder::CreateEmbedAuthor {
+        let mut author = serenity::builder::CreateEmbedAuthor::new(&self.name);
+        if let Some(url) = &self.url {
+            author = author.url(url.clone());
         }
-        if let Some(icon_url) = self.icon_url {
-            author = author.icon_url(icon_url);
+        if let Some(icon_url) = &self.icon_url {
+            author = author.icon_url(icon_url.clone());
         }
         author
     }
@@ -730,9 +730,7 @@ impl RawMessage {
         &self,
         ve: &mut ValidationErrors,
     ) -> Option<OutgoingMessageReference> {
-        let Some(raw) = self.message_reference.as_ref() else {
-            return None;
-        };
+        let raw = self.message_reference.as_ref()?;
 
         if raw.message_id.trim().is_empty() {
             ve.push(

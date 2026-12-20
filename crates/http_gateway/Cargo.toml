@@ -6,11 +6,16 @@ edition = "2024"
 [dependencies]
 disco-core = { path = "../core" }
 serde = { workspace = true, features = ["derive"] }
-toml.workspace = true
 thiserror.workspace = true
-axum.workspace = true
-tower.workspace = true
-tower-http.workspace = true
-request-id.workspace = true
-uuid.workspace = true
+axum = { workspace = true }
 tracing.workspace = true
+
+# UUID for generating request IDs (also transitively provided by tower-http's request-id feature)
+uuid = { workspace = true }
+
+# tower-http provides middleware layers (TraceLayer, RequestIdLayer, etc.)
+# It transitively brings in: tower, hyper, http, etc.
+tower-http = { workspace = true, features = ["trace", "request-id"] }
+
+[dev-dependencies]
+toml.workspace = true
