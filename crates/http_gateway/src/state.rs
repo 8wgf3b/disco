@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use thiserror::Error;
 
+#[derive(Clone)]
 pub struct Gateway {
     // validated registry will go here
     client_by_key: BTreeMap<String, ClientIdentity>, // key hash -> client

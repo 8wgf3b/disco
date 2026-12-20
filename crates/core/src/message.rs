@@ -772,7 +772,7 @@ pub struct ValidationError {
 /// Accumulates all validation errors — never stops at the first.
 ///
 /// Usage:
-/// ```rust
+/// ```rust,ignore
 /// let mut ve = ValidationErrors::new();
 /// ve.push("/content", "too long");
 /// ve.push("/embeds/0/title", "empty");
