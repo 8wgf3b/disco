@@ -140,6 +140,15 @@ fn gateway_new_rejects_empty_scopes() {
 }
 
 #[test]
+fn gateway_new_rejects_zero_body_limit() {
+    let mut cfg = parse_example_config();
+    cfg.server.body_limit_bytes = 0;
+
+    let err = Gateway::new(cfg, make_outbox()).unwrap_err();
+    assert!(matches!(err, ConfigError::InvalidBodyLimit(0)));
+}
+
+#[test]
 fn gateway_new_rejects_short_key_hash() {
     let mut cfg = parse_example_config();
     cfg.clients[0].keys_sha256[0] = "abc".to_string(); // too short

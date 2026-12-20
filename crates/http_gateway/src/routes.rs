@@ -4,6 +4,7 @@
 
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
     http::HeaderName,
     routing::{get, post},
 };
@@ -21,14 +22,47 @@ use crate::Gateway;
 /// - `TraceLayer` from tower-http provides structured logging
 /// - `SetRequestIdLayer` generates X-Request-Id for every request
 /// - `PropagateRequestIdLayer` sends request-id back in response headers
+/// - `DefaultBodyLimit` caps request bodies at the configured limit (M3d)
 /// - Handlers don't need to know about `Gateway` internals (yet)
 pub fn create_router(gateway: Gateway) -> Router {
+    // Read before `with_state` consumes the gateway.
+    let body_limit = gateway.body_limit_bytes();
     Router::new()
         .route("/v1/health", get(health_handler))
         .route("/messages", post(messages_handler))
         .with_state(gateway)
+        .layer(DefaultBodyLimit::max(body_limit))
         .layer(SetRequestIdLayer::x_request_id(GenerateRequestId))
-        .layer(TraceLayer::new_for_http())
+        .layer(
+            TraceLayer::new_for_http()
+                .make_span_with(|request: &axum::http::Request<_>| {
+                    let request_id = request
+                        .extensions()
+                        .get::<RequestId>()
+                        .map(|id| id.header_value().to_str().unwrap_or("unknown"))
+                        .unwrap_or("unknown");
+                    tracing::info_span!(
+                        "http_request",
+                        method = %request.method(),
+                        uri = %request.uri(),
+                        request_id = %request_id,
+                    )
+                })
+                .on_request(|request: &axum::http::Request<_>, _span: &tracing::Span| {
+                    tracing::info!("started {} {}", request.method(), request.uri());
+                })
+                .on_response(
+                    |response: &axum::http::Response<_>,
+                     latency: std::time::Duration,
+                     _span: &tracing::Span| {
+                        tracing::info!(
+                            status = %response.status(),
+                            latency_ms = ?latency.as_millis(),
+                            "finished"
+                        );
+                    },
+                ),
+        )
         .layer(PropagateRequestIdLayer::new(HeaderName::from_static(
             "x-request-id",
         )))

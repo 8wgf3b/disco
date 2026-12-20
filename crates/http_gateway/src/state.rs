@@ -11,6 +11,8 @@ pub struct Gateway {
     // alias -> channel id (already validated)
     channels: BTreeMap<String, String>,
     outbox: OutboxHandle,
+    // operator-tunable request-body ceiling from config (M3d)
+    body_limit_bytes: usize,
 }
 
 impl fmt::Debug for Gateway {
@@ -41,6 +43,8 @@ pub enum ConfigError {
     InvalidKeyHash { client: String, hash: String },
     #[error("client '{0}' has empty scopes")]
     EmptyScopes(String),
+    #[error("server.body_limit_bytes must be > 0 (got {0})")]
+    InvalidBodyLimit(usize),
 }
 
 impl Gateway {
@@ -95,11 +99,22 @@ impl Gateway {
             }
         }
 
+        if cfg.server.body_limit_bytes == 0 {
+            // A zero body limit would reject every POST; treat as misconfig.
+            return Err(ConfigError::InvalidBodyLimit(cfg.server.body_limit_bytes));
+        }
+
         Ok(Gateway {
             client_by_key,
             channels: cfg.channels,
             outbox,
+            body_limit_bytes: cfg.server.body_limit_bytes,
         })
+    }
+
+    /// Request-body ceiling (bytes) from config; applied at the HTTP boundary (M3d).
+    pub fn body_limit_bytes(&self) -> usize {
+        self.body_limit_bytes
     }
 }
 
