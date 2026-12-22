@@ -14,7 +14,7 @@ use tower_http::{
     trace::TraceLayer,
 };
 
-use crate::{ApiJson, Gateway, error::ApiError};
+use crate::{ApiJson, Gateway, auth::AuthedClient, error::ApiError};
 
 /// Create the HTTP router with all routes.
 ///
@@ -104,15 +104,19 @@ async fn health_handler() -> &'static str {
     "ok"
 }
 
-/// POST /messages — validate the body and queue it for delivery.
+/// POST /messages — authenticate, validate the body, queue it for delivery.
 ///
-/// Deserializes the body via `ApiJson` (so malformed JSON and over-limit
-/// bodies return the standard error envelope), then runs `RawMessage::validate`
-/// which collects *all* problems. A validation failure is mapped to a 400
-/// carrying every `details` entry. On success we return 202 Accepted.
+/// The `AuthedClient` argument (M4b) authenticates the caller first: any
+/// failure — missing/malformed header, unknown key, disabled client —
+/// rejects with the single `401 unauthorized` carrying the request id,
+/// so the body is never even read. A good key reaches the body stage:
+/// `ApiJson` (413/400 → standard envelope), then `RawMessage::validate`
+/// collecting *every* problem. Success returns 202 Accepted.
 ///
-/// Enqueueing on the outbox lands in M3g; authentication in M4.
+/// `_client` is not used by this route yet: M5 consumes it for the
+/// channel allowlist and the `messages:send` scope check.
 async fn messages_handler(
+    AuthedClient(_client): AuthedClient,
     Extension(request_id): Extension<RequestId>,
     ApiJson(raw): ApiJson<RawMessage>,
 ) -> Result<StatusCode, ApiError> {
