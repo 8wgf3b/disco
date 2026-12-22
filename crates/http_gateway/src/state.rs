@@ -2,6 +2,7 @@ use crate::config::GatewayConfig;
 use disco_core::outbox::OutboxHandle;
 use std::collections::BTreeMap;
 use std::fmt;
+use subtle::ConstantTimeEq;
 use thiserror::Error;
 
 #[derive(Clone)]
@@ -39,7 +40,7 @@ pub enum ConfigError {
     DuplicateClientName(String),
     #[error("client '{client}' references unknown channel alias: {alias}")]
     UnknownChannelAlias { client: String, alias: String },
-    #[error("client '{client}' has invalid key hash: {hash} (must be 64 hex chars)")]
+    #[error("client '{client}' has invalid key hash: {hash} (must be 64 lowercase hex chars)")]
     InvalidKeyHash { client: String, hash: String },
     #[error("client '{0}' has empty scopes")]
     EmptyScopes(String),
@@ -78,13 +79,18 @@ impl Gateway {
                 }
             }
 
-            // 3c. Invalid key hashes (must be 64 hex chars = 32 bytes)
+            // 3c. Invalid key hashes (must be 64 lowercase hex chars)
             for hash in &client.keys_sha256 {
                 if !is_valid_sha256_hash(hash) {
                     return Err(ConfigError::InvalidKeyHash {
                         client: client.name.clone(),
                         hash: hash.clone(),
                     });
+                }
+                // 3d. Disabled clients are validated but never registered:
+                //     their keys 401 exactly like unknown keys (M4).
+                if !client.enabled {
+                    continue;
                 }
                 // Register each key hash -> client identity
                 client_by_key.insert(
@@ -116,9 +122,38 @@ impl Gateway {
     pub fn body_limit_bytes(&self) -> usize {
         self.body_limit_bytes
     }
+
+    /// Constant-time lookup of a client by key fingerprint (M4).
+    ///
+    /// The query is compared against **every** registered fingerprint before
+    /// anything is decided — no early exit — so a miss does not reveal which
+    /// fingerprints are registered. `subtle::ct_eq` examines all bytes of
+    /// each pair; lengths are equal here (both sides are 64-char digests),
+    /// so the length check never branches in the real path.
+    ///
+    /// `key_hash` must be the 64-char lowercase output of
+    /// [`crate::auth::hash_key`]; stored hashes are validated to the same
+    /// canonical form in `new`.
+    pub fn lookup_client(&self, key_hash: &str) -> Option<&ClientIdentity> {
+        let mut found: Option<&ClientIdentity> = None;
+        for (stored, client) in &self.client_by_key {
+            // `bool::from(choice)` is the sanctioned end-of-verification
+            // conversion: all comparisons above ran unconditionally.
+            let matched = bool::from(stored.as_bytes().ct_eq(key_hash.as_bytes()));
+            if matched {
+                found = Some(client);
+            }
+        }
+        found
+    }
 }
 
-/// Check if a string is a valid SHA-256 hex digest (64 hex chars).
+/// Check if a string is a valid canonical SHA-256 hex digest: 64
+/// *lowercase* hex chars.
+///
+/// Canonical lowercase matters: `auth::hash_key` always emits lowercase,
+/// so an uppercase config entry would never match a presented key and
+/// fail silently. Rejecting it at load fails loud instead.
 fn is_valid_sha256_hash(s: &str) -> bool {
-    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }

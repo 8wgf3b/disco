@@ -20,6 +20,11 @@ uuid = { workspace = true }
 # It transitively brings in: tower, hyper, http, etc.
 tower-http = { workspace = true, features = ["trace", "request-id"] }
 
+# M4 auth: fingerprint Bearer keys (sha256 + hex), constant-time registry lookup
+sha2.workspace = true
+subtle.workspace = true
+hex.workspace = true
+
 [dev-dependencies]
 toml.workspace = true
 # axum's Router implements tower 0.5's `Service`, so the test drives it with

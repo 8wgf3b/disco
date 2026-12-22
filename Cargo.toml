@@ -30,6 +30,10 @@ tower = "0.4"
 tower-http = { version = "0.5", features = ["trace", "request-id"] }
 request-id = "0.3"
 uuid = { version = "1.11", features = ["v4", "macro-diagnostics"] }
+# M4 auth: SHA-256 key fingerprints, constant-time comparison, hex encoding
+sha2 = "0.11"
+subtle = "2.6"
+hex = "0.4"
 
 
 [dependencies]

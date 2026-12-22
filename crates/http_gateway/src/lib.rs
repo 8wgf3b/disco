@@ -10,7 +10,10 @@ pub mod config;
 pub use config::GatewayConfig;
 
 pub mod state;
-pub use state::{ConfigError, Gateway};
+pub use state::{ClientIdentity, ConfigError, Gateway};
+
+pub mod auth;
+pub use auth::{hash_key, parse_bearer};
 
 pub mod routes;
 pub use routes::{create_router, serve};
