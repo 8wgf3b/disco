@@ -11,8 +11,15 @@
 //! functions return `None` / `None`-lookup, and the router answers with
 //! one identical `401 unauthorized`.
 
-use axum::http::{HeaderMap, HeaderName};
+use axum::{
+    async_trait,
+    extract::FromRequestParts,
+    http::{HeaderMap, HeaderName, request::Parts},
+};
 use sha2::{Digest, Sha256};
+use tower_http::request_id::RequestId;
+
+use crate::{ClientIdentity, Gateway, error::ApiError};
 
 /// Fingerprint a plaintext Bearer key: SHA-256 → lowercase hex (64 chars).
 ///
@@ -47,6 +54,55 @@ pub fn parse_bearer(headers: &HeaderMap) -> Option<String> {
 /// (RFC 6750 §2.1).
 fn valid_bearer_token(token: &str) -> bool {
     !token.is_empty() && token.bytes().all(|b| matches!(b, 0x21..=0x7e))
+}
+
+/// Extractor (M4b): authenticate the request; hands the handler the
+/// matched [`ClientIdentity`].
+///
+/// Default deny: a handler that *doesn't* take this argument never
+/// learns who called it. The one rejection is `401 unauthorized` with
+/// the `request_id` attached (§7.3) — identical for every failure
+/// mode: missing header, malformed header, unknown key, and disabled
+/// client (disabled keys are not in the registry at all).
+///
+/// `FromRequestParts` (not `FromRequest`) because it only needs request
+/// *metadata*: the `Authorization` header (`parts.headers`) and the
+/// registry (`state`); the body is untouched.
+pub struct AuthedClient(pub ClientIdentity);
+
+#[async_trait]
+impl FromRequestParts<Gateway> for AuthedClient {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Gateway,
+    ) -> Result<Self, Self::Rejection> {
+        // 1. Parse the Bearer token. Every malformed shape (and a missing
+        //    header) collapses to `None` — same 401 as a wrong key.
+        let key = parse_bearer(&parts.headers)
+            .ok_or_else(|| reject(parts, "missing or invalid credentials"))?;
+
+        // 2. Fingerprint it (SHA-256 → lowercase hex) and do the
+        //    constant-time registry lookup; a miss is the same 401.
+        let digest = hash_key(&key);
+        let client = state
+            .lookup_client(&digest)
+            .cloned()
+            .ok_or_else(|| reject(parts, "missing or invalid credentials"))?;
+
+        Ok(AuthedClient(client))
+    }
+}
+
+/// The single 401 body for every auth failure, with the request id
+/// attached the same way `not_found_handler` does.
+fn reject(parts: &Parts, message: &str) -> ApiError {
+    let err = ApiError::unauthorized(message);
+    match parts.extensions.get::<RequestId>() {
+        Some(id) => err.with_request_id(id.header_value().to_str().unwrap_or("unknown")),
+        None => err,
+    }
 }
 
 #[cfg(test)]

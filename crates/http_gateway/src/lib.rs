@@ -13,7 +13,7 @@ pub mod state;
 pub use state::{ClientIdentity, ConfigError, Gateway};
 
 pub mod auth;
-pub use auth::{hash_key, parse_bearer};
+pub use auth::{AuthedClient, hash_key, parse_bearer};
 
 pub mod routes;
 pub use routes::{create_router, serve};
