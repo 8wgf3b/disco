@@ -34,6 +34,21 @@ pub struct ClientIdentity {
     pub rate_limit_per_min: u32,
 }
 
+impl ClientIdentity {
+    /// Does this client hold the named scope (e.g. `messages:send`)?
+    ///
+    /// Per-client policy check: the lists are the client's *own* config,
+    /// not secrets, so a plain linear scan is correct and simple.
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.scopes.iter().any(|s| s == scope)
+    }
+
+    /// Is the channel alias on this client's allowlist?
+    pub fn allows_channel(&self, alias: &str) -> bool {
+        self.allowed_channels.iter().any(|a| a == alias)
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum ConfigError {
     #[error("duplicate client name: {0}")]

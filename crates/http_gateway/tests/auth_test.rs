@@ -80,6 +80,17 @@ fn disabled_client_keys_are_not_registered() {
 }
 
 #[test]
+fn client_identity_policy_helpers() {
+    let gateway = fixture_gateway();
+    let svc_a = gateway.lookup_client(KEY_A).expect("svc-a registered");
+    // Fixture: scopes = ["messages:send"], channels = ["gossip"].
+    assert!(svc_a.has_scope("messages:send"));
+    assert!(!svc_a.has_scope("actions:invoke"));
+    assert!(svc_a.allows_channel("gossip"));
+    assert!(!svc_a.allows_channel("news"));
+}
+
+#[test]
 fn uppercase_key_hashes_are_rejected_at_load() {
     // `hash_key` only ever emits lowercase, so an uppercase config entry
     // could never authenticate — fail loud at startup instead.
