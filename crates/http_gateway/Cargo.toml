@@ -32,3 +32,8 @@ toml.workspace = true
 # different `Service` trait). 0.5.3 is already in the tree via axum.
 tower = { version = "0.5", features = ["util"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
+# M4c: capture the server's log output to prove Bearer keys never land in it.
+# `no-env-filter` is required: this is an *integration* test binary (its own
+# crate), so without it the default filter would capture only the test
+# binary's own logs — never the router's TraceLayer lines we're grepping.
+tracing-test = { version = "0.2", features = ["no-env-filter"] }
