@@ -7,6 +7,8 @@ pub struct Config {
     pub guild_id: u64,
     pub tick_cid: u64,
     pub database_url: String,
+    /// Path to the HTTP send gateway config; `None` disables the gateway.
+    pub gateway_config_path: Option<String>,
 }
 
 impl Config {
@@ -24,12 +26,14 @@ impl Config {
             .context("Main Server TICK_CHANNEL_ID env var not set.")?
             .parse()?;
         let database_url = var("DATABASE_URL").context("DATABASE_URL not set")?;
+        let gateway_config_path = var("GATEWAY_CONFIG").ok();
         Ok(Self {
             discord_token,
             log_dir,
             guild_id,
             tick_cid,
             database_url,
+            gateway_config_path,
         })
     }
 }

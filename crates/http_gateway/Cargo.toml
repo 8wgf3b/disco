@@ -6,9 +6,12 @@ edition = "2024"
 [dependencies]
 disco-core = { path = "../core" }
 serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 thiserror.workspace = true
 axum = { workspace = true }
 tracing.workspace = true
+# `serve` hands a bound listener to axum; only the `net` feature is needed.
+tokio = { workspace = true, features = ["net"] }
 
 # UUID for generating request IDs (also transitively provided by tower-http's request-id feature)
 uuid = { workspace = true }
@@ -19,3 +22,8 @@ tower-http = { workspace = true, features = ["trace", "request-id"] }
 
 [dev-dependencies]
 toml.workspace = true
+# axum's Router implements tower 0.5's `Service`, so the test drives it with
+# tower 0.5's `ServiceExt::oneshot` (the crate's direct dep is 0.4, which is a
+# different `Service` trait). 0.5.3 is already in the tree via axum.
+tower = { version = "0.5", features = ["util"] }
+tokio = { workspace = true, features = ["macros", "rt"] }

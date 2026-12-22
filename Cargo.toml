@@ -35,7 +35,7 @@ uuid = { version = "1.11", features = ["v4", "macro-diagnostics"] }
 [dependencies]
 anyhow.workspace = true
 dotenvy.workspace = true
-tokio = {workspace = true, features = ["macros", "rt-multi-thread" , "tracing", "time"]}
+tokio = {workspace = true, features = ["macros", "rt-multi-thread" , "tracing", "time", "net"]}
 serenity = {workspace = true, features = ["client", "gateway", "rustls_backend"]}
 tracing.workspace = true
 tracing-appender.workspace = true
@@ -44,6 +44,8 @@ console-subscriber.workspace = true
 disco-core = {path = "crates/core"}
 disco-discord = {path = "crates/discord"}
 disco-store = {path = "crates/store"}
+disco-http = {path = "crates/http_gateway"}
+toml.workspace = true
 
 [profile.release]
 strip = true

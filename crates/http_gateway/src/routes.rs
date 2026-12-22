@@ -4,16 +4,17 @@
 
 use axum::{
     Router,
-    extract::DefaultBodyLimit,
-    http::HeaderName,
+    extract::{DefaultBodyLimit, Extension},
+    http::{HeaderName, StatusCode},
     routing::{get, post},
 };
+use disco_core::message::RawMessage;
 use tower_http::{
     request_id::{MakeRequestId, PropagateRequestIdLayer, RequestId, SetRequestIdLayer},
     trace::TraceLayer,
 };
 
-use crate::Gateway;
+use crate::{ApiJson, Gateway, error::ApiError};
 
 /// Create the HTTP router with all routes.
 ///
@@ -30,9 +31,12 @@ pub fn create_router(gateway: Gateway) -> Router {
     Router::new()
         .route("/v1/health", get(health_handler))
         .route("/messages", post(messages_handler))
+        .fallback(not_found_handler)
         .with_state(gateway)
         .layer(DefaultBodyLimit::max(body_limit))
-        .layer(SetRequestIdLayer::x_request_id(GenerateRequestId))
+        .layer(PropagateRequestIdLayer::new(HeaderName::from_static(
+            "x-request-id",
+        )))
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(|request: &axum::http::Request<_>| {
@@ -63,9 +67,19 @@ pub fn create_router(gateway: Gateway) -> Router {
                     },
                 ),
         )
-        .layer(PropagateRequestIdLayer::new(HeaderName::from_static(
-            "x-request-id",
-        )))
+        .layer(SetRequestIdLayer::x_request_id(GenerateRequestId))
+}
+
+/// Run the HTTP server on an already-bound listener.
+///
+/// `main` binds the listener itself so a busy port fails at startup with a
+/// readable error, not inside a task; the bound listener is handed in here.
+/// The gateway runs until the returned future is dropped (task shutdown).
+pub async fn serve(listener: tokio::net::TcpListener, gateway: Gateway) -> std::io::Result<()> {
+    let app = create_router(gateway);
+    axum::serve(listener, app)
+        .await
+        .map_err(|e| std::io::Error::other(format!("{e}")))
 }
 
 /// Generates request IDs using UUID v4.
@@ -90,12 +104,39 @@ async fn health_handler() -> &'static str {
     "ok"
 }
 
-/// Placeholder for messages endpoint.
+/// POST /messages — validate the body and queue it for delivery.
 ///
-/// Receives validated `disco_core::OutgoingMessage`, queues for delivery.
-/// Returns 202 Accepted (queued) or 200 OK (idempotent replay).
+/// Deserializes the body via `ApiJson` (so malformed JSON and over-limit
+/// bodies return the standard error envelope), then runs `RawMessage::validate`
+/// which collects *all* problems. A validation failure is mapped to a 400
+/// carrying every `details` entry. On success we return 202 Accepted.
 ///
-/// TODO: M3f+ will add ApiJson extractor and proper auth.
-async fn messages_handler() -> &'static str {
-    "messages endpoint - placeholder"
+/// Enqueueing on the outbox lands in M3g; authentication in M4.
+async fn messages_handler(
+    Extension(request_id): Extension<RequestId>,
+    ApiJson(raw): ApiJson<RawMessage>,
+) -> Result<StatusCode, ApiError> {
+    // `validate` collects every problem; the M3e converter maps them to a
+    // 400. Attach the request id so the 400 body matches the x-request-id
+    // header — every error body carries the id (§7.3).
+    let _outgoing = raw.validate().map_err(|ve| {
+        let id = request_id.header_value().to_str().unwrap_or("unknown");
+        ApiError::from(ve).with_request_id(id)
+    })?;
+    // TODO(M3g): enqueue `_outgoing` on the outbox and await the ack.
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Unknown routes return the standard error shape with the request ID
+/// (M3 "done when": "an unknown route returns the standard error shape
+/// with a request_id").
+///
+/// `SetRequestIdLayer` guarantees the `RequestId` extension is present.
+async fn not_found_handler(Extension(request_id): Extension<RequestId>) -> ApiError {
+    let id = request_id.header_value().to_str().ok();
+    let err = ApiError::unknown_route("no such route");
+    match id {
+        Some(id) => err.with_request_id(id),
+        None => err,
+    }
 }

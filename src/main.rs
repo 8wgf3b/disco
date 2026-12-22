@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use disco_core::{AppError, Outbound, OutboxHandle};
 use disco_discord::run_delivery;
+use disco_http::{Gateway, GatewayConfig, serve};
 use dotenvy::dotenv;
 
 use serenity::Client;
@@ -83,6 +84,32 @@ async fn main() -> Result<()> {
     let (outbox, rx) = OutboxHandle::new(100);
     let mut jset = JoinSet::new();
     jset.spawn(run_delivery(rx, client.http.clone()));
+
+    // HTTP send gateway (M3g) — an optional, loopback-only producer on the
+    // outbox. Enabled by GATEWAY_CONFIG. `main` binds the listener itself so a
+    // busy port fails loudly at startup, not inside a task.
+    if let Some(gateway_cfg_path) = &config.gateway_config_path {
+        let raw = std::fs::read_to_string(gateway_cfg_path)
+            .with_context(|| format!("reading gateway config {gateway_cfg_path}"))?;
+        let gw_cfg = toml::from_str::<GatewayConfig>(&raw)
+            .with_context(|| format!("parsing gateway config {gateway_cfg_path}"))?;
+        let bind = gw_cfg.server.bind.clone();
+        let gateway = Gateway::new(gw_cfg, outbox.clone())
+            .map_err(|e| anyhow::anyhow!("invalid gateway config: {e}"))?;
+        let listener = tokio::net::TcpListener::bind(&bind)
+            .await
+            .with_context(|| format!("binding gateway listener on {bind}"))?;
+        let bound_addr = listener.local_addr().unwrap();
+        info!("HTTP send gateway listening on {bound_addr}");
+        jset.spawn(async move {
+            if let Err(e) = serve(listener, gateway).await {
+                error!("HTTP gateway stopped: {e}");
+            }
+        });
+    } else {
+        info!("GATEWAY_CONFIG not set; HTTP send gateway disabled");
+    }
+
     jset.spawn(tick_producer(outbox, config.tick_cid));
     client
         .start()

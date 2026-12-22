@@ -3,6 +3,9 @@
 //! See PHASE8A-HTTP.md. Depends on `disco-core` only; never imports
 //! `disco-discord`. It is just another producer on the outbox.
 
+pub mod error;
+pub use error::{ApiError, ErrorDetail};
+
 pub mod config;
 pub use config::GatewayConfig;
 
@@ -10,4 +13,7 @@ pub mod state;
 pub use state::{ConfigError, Gateway};
 
 pub mod routes;
-pub use routes::create_router;
+pub use routes::{create_router, serve};
+
+pub mod extract;
+pub use extract::ApiJson;
