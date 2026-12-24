@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 use tower::util::ServiceExt;
 
 thread_local! {
-    static OUTBOX_RECEIVER: Mutex<Option<mpsc::Receiver<disco_core::Outbound>>> = Mutex::new(None);
+    static OUTBOX_RECEIVER: Mutex<Option<mpsc::Receiver<disco_core::Outbound>>> = const { Mutex::new(None) };
 }
 
 /// Registered, enabled client — the only key that authenticates here.

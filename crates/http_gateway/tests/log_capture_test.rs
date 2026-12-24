@@ -16,7 +16,7 @@ use tower::util::ServiceExt;
 use tracing_test::traced_test;
 
 thread_local! {
-    static OUTBOX_RECEIVER: Mutex<Option<mpsc::Receiver<disco_core::Outbound>>> = Mutex::new(None);
+    static OUTBOX_RECEIVER: Mutex<Option<mpsc::Receiver<disco_core::Outbound>>> = const { Mutex::new(None) };
 }
 
 /// The plaintext Bearer key this fixture registers. Only its SHA-256

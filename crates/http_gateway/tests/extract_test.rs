@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use tower::util::ServiceExt;
 
 thread_local! {
-    static OUTBOX_RECEIVER: Mutex<Option<mpsc::Receiver<disco_core::Outbound>>> = Mutex::new(None);
+    static OUTBOX_RECEIVER: Mutex<Option<mpsc::Receiver<disco_core::Outbound>>> = const { Mutex::new(None) };
 }
 
 /// A known plaintext key the test config registers. `make_router_with_limit`

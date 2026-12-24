@@ -26,9 +26,7 @@ toml = "1"
 schemars = "0.8"
 chrono = "0.4"
 axum = { version = "0.7", features = ["json", "macros", "query"] }
-tower = "0.4"
 tower-http = { version = "0.5", features = ["trace", "request-id"] }
-request-id = "0.3"
 uuid = { version = "1.11", features = ["v4", "macro-diagnostics"] }
 # M4 auth: SHA-256 key fingerprints, constant-time comparison, hex encoding
 sha2 = "0.11"
