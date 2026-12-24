@@ -10,7 +10,13 @@ use disco_core::outbox::OutboxHandle;
 use disco_http::auth::hash_key;
 use disco_http::{Gateway, GatewayConfig, create_router};
 use serde_json::Value;
+use std::sync::Mutex;
+use tokio::sync::mpsc;
 use tower::util::ServiceExt;
+
+thread_local! {
+    static OUTBOX_RECEIVER: Mutex<Option<mpsc::Receiver<disco_core::Outbound>>> = Mutex::new(None);
+}
 
 /// A known plaintext key the test config registers. `make_router_with_limit`
 /// hashes it into `keys_sha256`, and every request authenticates as
@@ -41,8 +47,9 @@ enabled = true
 "#
     );
     let cfg: GatewayConfig = toml::from_str(&toml).expect("test config must parse");
-    let outbox = OutboxHandle::new(32).0;
-    let gateway = Gateway::new(cfg, outbox).expect("valid config builds a Gateway");
+    let outbox = OutboxHandle::new(1000);
+    OUTBOX_RECEIVER.with(|r| *r.lock().unwrap() = Some(outbox.1));
+    let gateway = Gateway::new(cfg, outbox.0).expect("valid config builds a Gateway");
     create_router(gateway)
 }
 
@@ -57,7 +64,7 @@ async fn valid_message_returns_202() {
 
     let request = Request::builder()
         .method("POST")
-        .uri("/messages")
+        .uri("/v1/channels/gossip/messages")
         .header("content-type", "application/json")
         .header("authorization", auth_header())
         .body(axum::body::Body::from(r#"{ "content": "hello" }"#))
@@ -73,7 +80,7 @@ async fn malformed_json_returns_400_with_request_id() {
 
     let request = Request::builder()
         .method("POST")
-        .uri("/messages")
+        .uri("/v1/channels/gossip/messages")
         .header("content-type", "application/json")
         .header("authorization", auth_header())
         .body(axum::body::Body::from("{ oops, not json"))
@@ -97,7 +104,7 @@ async fn wrong_shape_returns_400_with_request_id() {
     // `content` must be a string; a number is a type mismatch serde reports.
     let request = Request::builder()
         .method("POST")
-        .uri("/messages")
+        .uri("/v1/channels/gossip/messages")
         .header("content-type", "application/json")
         .header("authorization", auth_header())
         .body(axum::body::Body::from(r#"{ "content": 123 }"#))
@@ -128,7 +135,7 @@ async fn oversized_body_returns_413_with_request_id() {
 
     let request = Request::builder()
         .method("POST")
-        .uri("/messages")
+        .uri("/v1/channels/gossip/messages")
         .header("content-type", "application/json")
         .header("authorization", auth_header())
         .body(axum::body::Body::from(body))
@@ -160,7 +167,7 @@ async fn validation_failure_returns_all_details() {
 
     let request = Request::builder()
         .method("POST")
-        .uri("/messages")
+        .uri("/v1/channels/gossip/messages")
         .header("content-type", "application/json")
         .header("authorization", auth_header())
         .body(axum::body::Body::from(body))

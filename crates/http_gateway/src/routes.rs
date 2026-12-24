@@ -1,14 +1,16 @@
 //! HTTP routes for the Discord send gateway.
 //!
-//! Route handlers for POST /messages and GET /v1/health.
+//! Route handlers for POST /v1/channels/{channel}/messages and
+//! GET /v1/health.
 
 use axum::{
     Router,
-    extract::{DefaultBodyLimit, Extension},
+    extract::{DefaultBodyLimit, Extension, Path, State},
     http::{HeaderName, StatusCode},
     routing::{get, post},
 };
 use disco_core::message::RawMessage;
+use disco_core::{ChannelId, Outbound};
 use tower_http::{
     request_id::{MakeRequestId, PropagateRequestIdLayer, RequestId, SetRequestIdLayer},
     trace::TraceLayer,
@@ -30,7 +32,7 @@ pub fn create_router(gateway: Gateway) -> Router {
     let body_limit = gateway.body_limit_bytes();
     Router::new()
         .route("/v1/health", get(health_handler))
-        .route("/messages", post(messages_handler))
+        .route("/v1/channels/:channel/messages", post(messages_handler))
         .fallback(not_found_handler)
         .with_state(gateway)
         .layer(DefaultBodyLimit::max(body_limit))
@@ -104,30 +106,76 @@ async fn health_handler() -> &'static str {
     "ok"
 }
 
-/// POST /messages — authenticate, validate the body, queue it for delivery.
+/// POST /v1/channels/{channel}/messages — authenticate, validate the body,
+/// queue it for delivery.
 ///
-/// The `AuthedClient` argument (M4b) authenticates the caller first: any
+/// `AuthedClient` argument (M4b) authenticates the caller first: any
 /// failure — missing/malformed header, unknown key, disabled client —
 /// rejects with the single `401 unauthorized` carrying the request id,
-/// so the body is never even read. A good key reaches the body stage:
-/// `ApiJson` (413/400 → standard envelope), then `RawMessage::validate`
-/// collecting *every* problem. Success returns 202 Accepted.
+/// so the body is never even read. Then M5's policy checks run:
+/// `messages:send` scope (`403 forbidden`), then `ApiJson` (413/400 →
+/// standard envelope), then `RawMessage::validate` collecting *every*
+/// problem. Success returns 202 Accepted.
 ///
-/// `_client` is not used by this route yet: M5 consumes it for the
-/// channel allowlist and the `messages:send` scope check.
+/// The `channel` path segment names the destination alias (M5.2); it is
+/// resolved against `Gateway.channels` (M5.3) and M5.4 hands the id to
+/// the outbox.
 async fn messages_handler(
-    AuthedClient(_client): AuthedClient,
+    AuthedClient(client): AuthedClient,
     Extension(request_id): Extension<RequestId>,
+    State(gateway): State<Gateway>,
+    Path(channel): Path<String>,
     ApiJson(raw): ApiJson<RawMessage>,
 ) -> Result<StatusCode, ApiError> {
+    // Scope check before the body is validated (§6.4: 403 `forbidden`
+    // when the client lacks the scope). Attach the request id so the 403
+    // body matches the x-request-id header — every error body carries
+    // the id (§7.3).
+    if !client.has_scope("messages:send") {
+        let id = request_id.header_value().to_str().unwrap_or("unknown");
+        return Err(ApiError::forbidden("client lacks the required scope").with_request_id(id));
+    }
+    // Channel policy (§6.4/§10): the alias must exist in `[channels]`
+    // AND be on this client's allowlist. Both failures answer with the
+    // same 404 `unknown_channel`, so a caller cannot tell "no such
+    // channel" apart from "channel you may not use".
+    let channel_id = gateway
+        .resolve_channel(&channel)
+        .filter(|_| client.allows_channel(&channel));
+    let channel_id_str = match channel_id {
+        Some(id) => id.clone(),
+        None => {
+            let id = request_id.header_value().to_str().unwrap_or("unknown");
+            return Err(ApiError::unknown_channel("unknown channel").with_request_id(id));
+        }
+    };
     // `validate` collects every problem; the M3e converter maps them to a
     // 400. Attach the request id so the 400 body matches the x-request-id
     // header — every error body carries the id (§7.3).
-    let _outgoing = raw.validate().map_err(|ve| {
+    let outgoing = raw.validate().map_err(|ve| {
         let id = request_id.header_value().to_str().unwrap_or("unknown");
         ApiError::from(ve).with_request_id(id)
     })?;
-    // TODO(M3g): enqueue `_outgoing` on the outbox and await the ack.
+    // Enqueue on the outbox under a timeout (M5.4, §11).
+    let channel_id: u64 = channel_id_str
+        .parse()
+        .expect("channel id validated numeric at load");
+    let outbound = Outbound::Send {
+        channel_id: ChannelId::new(channel_id),
+        message: outgoing.to_create_message(),
+    };
+    let timeout = std::time::Duration::from_secs(gateway.wait_timeout_secs());
+    let outbox = gateway.outbox().clone();
+    tokio::time::timeout(timeout, outbox.send(outbound))
+        .await
+        .map_err(|_| {
+            let id = request_id.header_value().to_str().unwrap_or("unknown");
+            ApiError::queue_full("outbox did not accept in time").with_request_id(id)
+        })?
+        .map_err(|e| {
+            let id = request_id.header_value().to_str().unwrap_or("unknown");
+            ApiError::from(e).with_request_id(id)
+        })?;
     Ok(StatusCode::ACCEPTED)
 }
 

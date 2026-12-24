@@ -14,6 +14,8 @@ pub struct Gateway {
     outbox: OutboxHandle,
     // operator-tunable request-body ceiling from config (M3d)
     body_limit_bytes: usize,
+    // operator-tunable ceiling for outbox send timeout (M5.4, §11)
+    wait_timeout_secs: u64,
 }
 
 impl fmt::Debug for Gateway {
@@ -130,12 +132,32 @@ impl Gateway {
             channels: cfg.channels,
             outbox,
             body_limit_bytes: cfg.server.body_limit_bytes,
+            wait_timeout_secs: cfg.server.wait_timeout_secs,
         })
     }
 
     /// Request-body ceiling (bytes) from config; applied at the HTTP boundary (M3d).
     pub fn body_limit_bytes(&self) -> usize {
         self.body_limit_bytes
+    }
+
+    /// Outbox send timeout ceiling from config; applied when enqueueing (M5.4, §11).
+    pub fn wait_timeout_secs(&self) -> u64 {
+        self.wait_timeout_secs
+    }
+
+    /// Resolve a channel alias to the configured Discord channel id.
+    ///
+    /// `None` when the alias is not in `[channels]`. Callers combine this
+    /// with [`ClientIdentity::allows_channel`] and answer both failures with
+    /// the same 404, keeping unknown and not-allowed indistinguishable (§10).
+    pub fn resolve_channel(&self, alias: &str) -> Option<&String> {
+        self.channels.get(alias)
+    }
+
+    /// Access the outbox handle for enqueueing (M5.4).
+    pub fn outbox(&self) -> &OutboxHandle {
+        &self.outbox
     }
 
     /// Constant-time lookup of a client by key fingerprint (M4).

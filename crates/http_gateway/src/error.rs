@@ -39,6 +39,8 @@ pub struct ApiError {
     pub error: ErrorBody,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    #[serde(skip)]
+    pub retry_after_secs: Option<u32>,
 }
 
 impl ApiError {
@@ -57,12 +59,19 @@ impl ApiError {
                 details,
             },
             request_id: None,
+            retry_after_secs: None,
         }
     }
 
     /// Attach a request ID to the error response.
     pub fn with_request_id(mut self, request_id: impl Into<String>) -> Self {
         self.request_id = Some(request_id.into());
+        self
+    }
+
+    /// Attach a Retry-After header value (seconds) for 429/503 responses.
+    pub fn with_retry_after(mut self, secs: u32) -> Self {
+        self.retry_after_secs = Some(secs);
         self
     }
 
@@ -127,6 +136,7 @@ impl ApiError {
             message,
             vec![],
         )
+        .with_retry_after(2)
     }
 
     pub fn delivery_timeout(message: impl Into<String>) -> Self {
@@ -150,7 +160,15 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(self)).into_response()
+        let retry_after = self.retry_after_secs;
+        let mut response = (self.status, Json(self)).into_response();
+        if let Some(secs) = retry_after {
+            response.headers_mut().insert(
+                axum::http::header::RETRY_AFTER,
+                axum::http::HeaderValue::from(secs),
+            );
+        }
+        response
     }
 }
 

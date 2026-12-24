@@ -10,8 +10,14 @@ use axum::response::Response;
 use disco_core::outbox::OutboxHandle;
 use disco_http::auth::hash_key;
 use disco_http::{Gateway, GatewayConfig, create_router};
+use std::sync::Mutex;
+use tokio::sync::mpsc;
 use tower::util::ServiceExt;
 use tracing_test::traced_test;
+
+thread_local! {
+    static OUTBOX_RECEIVER: Mutex<Option<mpsc::Receiver<disco_core::Outbound>>> = Mutex::new(None);
+}
 
 /// The plaintext Bearer key this fixture registers. Only its SHA-256
 /// digest goes into the config — mirroring production, where operators
@@ -40,14 +46,15 @@ enabled = true
         good = hash_key(GOOD_KEY),
     );
     let cfg: GatewayConfig = toml::from_str(&toml).expect("test config must parse");
-    let outbox = OutboxHandle::new(8).0;
-    create_router(Gateway::new(cfg, outbox).expect("config must build a Gateway"))
+    let outbox = OutboxHandle::new(1000);
+    OUTBOX_RECEIVER.with(|r| *r.lock().unwrap() = Some(outbox.1));
+    create_router(Gateway::new(cfg, outbox.0).expect("config must build a Gateway"))
 }
 
 async fn post_messages(router: &axum::Router, authorization: Option<&str>) -> Response {
     let mut builder = Request::builder()
         .method("POST")
-        .uri("/messages")
+        .uri("/v1/channels/gossip/messages")
         .header("content-type", "application/json");
     if let Some(auth) = authorization {
         builder = builder.header("authorization", auth);
@@ -89,7 +96,7 @@ async fn plaintext_key_never_appears_in_server_logs() {
     // lines — without this, the negative assertion below would pass
     // vacuously (an empty capture never "contains" the key).
     assert!(
-        logs.contains("started POST /messages"),
+        logs.contains("started POST /v1/channels/gossip/messages"),
         "TraceLayer lines missing from the capture, so the key-grep would be vacuous.\nCaptured:\n{logs}"
     );
 
